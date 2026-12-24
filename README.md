@@ -73,6 +73,7 @@ A missing operand, a second decimal point, or a missing `)` is an error.
 
 ### 2026-12-24
 
+- `limb_grow` does not double a capacity past `INT_MAX / 2`. `limb_shl` refuses a shift that does not fit in an `int`, and its writes stay inside the allocated buffer.
 - Unary minus is looser than `^` and tighter than `*` and `+`. `-2^2` is `-4`. `2^-2^2` is `1/16`. `(-2)^2` is still `4`. `-5!` is still `-120`.
 - In `--approx`, postfix `!` works after parentheses, names, and function calls. `(3+2)!` is `120`. `sqrt(4)!` is `2`.
 - `tan` of an odd multiple of a right angle is `error: tan undefined`. That includes `tan(pi/2)`, `tan(3*pi/2)`, and in degree mode `tan(90)` and `tan(270)`. `sin(pi/2)` and `sin(90)` stay `1`.

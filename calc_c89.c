@@ -229,9 +229,13 @@ static void limb_free(Limb *a) { free(a->d); a->d = NULL; a->n = 0; a->cap = 0; 
 static void limb_grow(Limb *a, int n) {
     int c;
     unsigned long *nd;
-    if (a->cap >= n) return;
-    c = a->cap ? a->cap : 8;
-    while (c < n) c *= 2;
+    if (n <= a->cap) return;
+    if (n > INT_MAX / 2) {
+        c = n;
+    } else {
+        c = a->cap > 0 ? a->cap : 8;
+        while (c < n) c *= 2;
+    }
     nd = (unsigned long *)realloc(a->d, (size_t)c * sizeof(unsigned long));
     if (!nd) { fprintf(stderr, "out of memory\n"); exit(1); }
     a->d = nd; a->cap = c;
@@ -277,9 +281,10 @@ static Limb limb_sub(const Limb *a, const Limb *b) {
 static Limb limb_shl(const Limb *a, int s) {
     Limb r; limb_init(&r);
     if (!a->n || s < 0) return r;
+    if (a->n > INT_MAX - s) { fprintf(stderr, "out of memory\n"); exit(1); }
     limb_grow(&r, a->n + s);
-    { int i; for (i = 0; i < s; i++) r.d[i] = 0;}
-    { int i; for (i = 0; i < a->n; i++) r.d[s + i] = a->d[i];}
+    { int i; for (i = 0; i < s && i < r.cap; i++) r.d[i] = 0;}
+    { int i; for (i = 0; i < a->n && s + i < r.cap; i++) r.d[s + i] = a->d[i];}
     r.n = a->n + s;
     return r;
 }

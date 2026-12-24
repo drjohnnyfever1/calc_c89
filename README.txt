@@ -94,6 +94,9 @@ CHANGELOG
 
 2026-12-24
 
+- limb_grow does not double a capacity past INT_MAX / 2. limb_shl
+  refuses a shift that does not fit in an int, and its writes stay
+  inside the allocated buffer.
 - Unary minus is looser than ^ and tighter than * and +. -2^2 is -4.
   2^-2^2 is 1/16. (-2)^2 is still 4. -5! is still -120.
 - In --approx, postfix ! works after parentheses, names, and function
