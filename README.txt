@@ -71,7 +71,7 @@ division, so -5 % 3 is 1 in both modes.
 
 Functions: sqrt cbrt abs floor ceil round exp ln log log10 log2
 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh
-fact nCr nPr.
+fact nCr nPr hypot.
 
 Constants: pi e phi tau ln2 ln10 sqrt2. pi, e, ln2, and ln10 are
 500 digits.
@@ -105,3 +105,6 @@ CHANGELOG
   (-8)^(1/3) is -2, (-8)^(2/3) is 4, (-32)^(1/5) is -2,
   (-8)^(-1/3) is -1/2. An even denominator still errors:
   (-4)^(1/2).
+- hypot(a, b, ...) is the square root of the sum of the squares. It
+  takes any number of arguments. hypot(3, 4) is 5.
+  hypot(2, 3, 6, 6, 6) is 11. hypot(-5) is 5.

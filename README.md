@@ -56,7 +56,7 @@ Interactive commands: `exact`, `approx`, `decimal`, `fraction`, `deg`, `rad`, `h
 
 Operators: `+ - * / % ^ !`. `^` is power. `**` is not. Remainder uses floor division, so `-5 % 3` is `1` in both modes.
 
-Functions: `sqrt cbrt abs floor ceil round exp ln log log10 log2 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh fact nCr nPr`.
+Functions: `sqrt cbrt abs floor ceil round exp ln log log10 log2 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh fact nCr nPr hypot`.
 
 Constants: `pi e phi tau ln2 ln10 sqrt2`. `pi`, `e`, `ln2`, and `ln10` are 500 digits.
 
@@ -77,3 +77,4 @@ A missing operand, a second decimal point, or a missing `)` is an error.
 - In `--approx`, postfix `!` works after parentheses, names, and function calls. `(3+2)!` is `120`. `sqrt(4)!` is `2`.
 - `tan` of an odd multiple of a right angle is `error: tan undefined`. That includes `tan(pi/2)`, `tan(3*pi/2)`, and in degree mode `tan(90)` and `tan(270)`. `sin(pi/2)` and `sin(90)` stay `1`.
 - A negative base with an odd-denominator rational power is real. `(-8)^(1/3)` is `-2`, `(-8)^(2/3)` is `4`, `(-32)^(1/5)` is `-2`, `(-8)^(-1/3)` is `-1/2`. An even denominator still errors: `(-4)^(1/2)`.
+- `hypot(a, b, ...)` is the square root of the sum of the squares. It takes any number of arguments. `hypot(3, 4)` is `5`. `hypot(2, 3, 6, 6, 6)` is `11`. `hypot(-5)` is `5`.

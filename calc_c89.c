@@ -1038,6 +1038,13 @@ static BigDec bd_sqrt(BigDec x) {
     bd_free(&two);
     return g;
 } }
+static void bd_add_square(BigDec *sum, BigDec x) {
+    BigDec sq = bd_mul(x, x);
+    BigDec ns = bd_add(*sum, sq);
+    bd_free(&sq);
+    bd_free(sum);
+    *sum = ns;
+}
 static BigDec bd_abs(BigDec x);
 static BigInt bi_iroot(const BigInt *a, int n, int *exact);
 static int bd_as_ratio(const BigDec *src, long *num, long *den) {
@@ -1767,7 +1774,27 @@ static BigDec dparse_factor(void) {
             dp++;
             { BigDec arg = dparse_expr();
             dskip();
-            if (!strcmp(name, "atan2") || !strcmp(name, "nCr") || !strcmp(name, "ncr")
+            if (!strcmp(name, "hypot")) {
+                if (gerr) v = bd_from_long(0);
+                else {
+                    BigDec sum = bd_mul(arg, arg);
+                    while (!gerr && *dp == ',') {
+                        BigDec nxt;
+                        dp++;
+                        nxt = dparse_expr();
+                        dskip();
+                        if (!gerr) bd_add_square(&sum, nxt);
+                        bd_free(&nxt);
+                    }
+                    if (gerr) { bd_free(&sum); v = bd_from_long(0); }
+                    else {
+                        dexpect_close();
+                        v = bd_sqrt(sum);
+                        bd_free(&sum);
+                        bd_round_to(&v, gprec + 16);
+                    }
+                }
+            } else if (!strcmp(name, "atan2") || !strcmp(name, "nCr") || !strcmp(name, "ncr")
                  || !strcmp(name, "nPr") || !strcmp(name, "npr")) {
                 if (*dp == ',') {
                     dp++;
@@ -2445,6 +2472,34 @@ static Val xparse_atom(void) {
             xp++;
             { Val arg = xparse_expr();
             xskip();
+            if (!strcmp(name, "hypot")) {
+                BigDec dx, sum;
+                if (gerr) { val_free(&arg); return val_zero(); }
+                dx = val_as_dec(&arg);
+                sum = bd_mul(dx, dx);
+                bd_free(&dx);
+                while (!gerr && *xp == ',') {
+                    Val nxt;
+                    BigDec dn;
+                    xp++;
+                    nxt = xparse_expr();
+                    xskip();
+                    if (!gerr) {
+                        dn = val_as_dec(&nxt);
+                        bd_add_square(&sum, dn);
+                        bd_free(&dn);
+                    }
+                    val_free(&nxt);
+                }
+                val_free(&arg);
+                if (gerr) { bd_free(&sum); return val_zero(); }
+                xexpect_close();
+                { BigDec r = bd_sqrt(sum);
+                bd_free(&sum);
+                bd_round_to(&r, gprec + 16);
+                return val_from_dec(r);
+                }
+            }
             if (!strcmp(name, "atan2") || !strcmp(name, "nCr") || !strcmp(name, "ncr")
                  || !strcmp(name, "nPr") || !strcmp(name, "npr")) {
                 if (*xp == ',') {
@@ -2576,7 +2631,7 @@ static int is_reserved(const char *s) {
         "ans","pi","e","phi","tau","ln2","ln10","sqrt2",
         "sin","cos","tan","asin","acos","atan","atan2",
         "sinh","cosh","tanh","asinh","acosh","atanh",
-        "exp","ln","log","log10","log2","sqrt","cbrt",
+        "exp","ln","log","log10","log2","sqrt","cbrt","hypot",
         "abs","floor","ceil","round","fact","factorial",
         "nCr","ncr","nPr","npr",
         "deg","rad","exact","approx","decimal","fraction",
@@ -2777,6 +2832,7 @@ static void interactive(void) {
             printf("funcs: sqrt cbrt abs floor ceil round exp ln log log10 log2\n");
             printf("       sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh\n");
             printf("       fact nCr nPr\n");
+            printf("       hypot(a, b, ...)  sqrt of the sum of squares, any number of arguments\n");
             printf("const: pi e phi tau ln2 ln10 sqrt2\n");
             printf("names:  a = 2 ^ 100     then a * 3     ans is the previous result\n");
             printf("nums:   1.5e20   6.022e23   1e-6\n");
