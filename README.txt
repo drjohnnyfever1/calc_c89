@@ -2,7 +2,7 @@ calc_c89
 ========
 
 C89 translation of the C11 calculator in calc_c11. Same expressions,
-same results. The C11 sources are left untouched for later work.
+same results.
 
 Integers and rational arithmetic are exact. Decimal results keep every
 integer digit and a chosen number of fractional digits. Exact mode is
@@ -87,3 +87,21 @@ LIMITS
 - Trig arguments stop at 4000 integer digits.
 - exp refuses a result of more than about 5000 digits.
 - Scientific-notation exponents stop at 1,000,000.
+
+
+CHANGELOG
+---------
+
+2026-12-24
+
+- Unary minus is looser than ^ and tighter than * and +. -2^2 is -4.
+  2^-2^2 is 1/16. (-2)^2 is still 4. -5! is still -120.
+- In --approx, postfix ! works after parentheses, names, and function
+  calls. (3+2)! is 120. sqrt(4)! is 2.
+- tan of an odd multiple of a right angle is "error: tan undefined".
+  That includes tan(pi/2), tan(3*pi/2), and in degree mode tan(90)
+  and tan(270). sin(pi/2) and sin(90) stay 1.
+- A negative base with an odd-denominator rational power is real.
+  (-8)^(1/3) is -2, (-8)^(2/3) is 4, (-32)^(1/5) is -2,
+  (-8)^(-1/3) is -1/2. An even denominator still errors:
+  (-4)^(1/2).

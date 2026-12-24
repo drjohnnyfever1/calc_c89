@@ -844,10 +844,18 @@ static int bd_floor_int(const BigDec *a, int *out) {
     } else *out = mag;
     return 1;
 } }
-/* Reduce |x| into [0, pi/2]. sin_neg/cos_neg say whether to flip the series result. */
-static BigDec bd_reduce_trig(BigDec x, int *sin_neg, int *cos_neg) {
+/* |a| < 10^-(prec+8): smaller than a rounding error, not a real angle. */
+static int bd_abs_tiny(const BigDec *a) {
+    int id;
+    if (!a->m.sign) return 1;
+    id = a->m.n - a->scale;
+    return id < -(gprec + 8);
+}
+/* Reduce |x| into [0, pi/4]. swap means sin and cos trade places. */
+static BigDec bd_reduce_trig(BigDec x, int *sin_neg, int *cos_neg, int *swap) {
     *sin_neg = x.m.sign < 0;
     *cos_neg = 0;
+    *swap = 0;
     { BigDec ax = bd_clone(&x);
     if (ax.m.sign < 0) ax.m.sign = 1;
     { BigDec pi = bd_from_str(PI);
@@ -892,52 +900,67 @@ static BigDec bd_reduce_trig(BigDec x, int *sin_neg, int *cos_neg) {
         bd_free(&ax); ax = d;
         *cos_neg = !*cos_neg;
     }
+    if (ax.m.sign > 0) {
+        BigDec diff = bd_sub(ax, half);
+        if (bd_abs_tiny(&diff)) {
+            bd_free(&ax);
+            ax = bd_from_long(0);
+            *swap = 1;
+        }
+        bd_free(&diff);
+    }
+    if (!*swap && ax.m.sign > 0) {
+        BigDec quarter = bd_div(half, two);
+        if (bd_cmp_abs(&ax, &quarter) >= 0) {
+            BigDec d = bd_sub(half, ax);
+            bd_free(&ax); ax = d;
+            *swap = 1;
+        }
+        bd_free(&quarter);
+    }
     bd_free(&pi); bd_free(&two); bd_free(&twopi); bd_free(&half);
     if (ax.m.sign < 0) { bd_free(&ax); return bd_from_long(0); }
     return ax;
 } } }
-static BigDec bd_sin(BigDec x) {
-    int sn = 0, cn = 0;
-    BigDec xr = bd_reduce_trig(x, &sn, &cn);
-    (void)cn;
-    { BigDec sum = bd_from_long(0);
+static BigDec bd_sin_raw(BigDec xr) {
+    BigDec sum = bd_from_long(0);
     BigDec x2 = bd_mul(xr, xr);
     BigDec term = bd_clone(&xr);
     int sgn = 1;
     int maxk = gprec + 80;
+    int k;
     if (maxk < 40) maxk = 40;
-    { int k; for (k = 0; k < maxk; k++) {
+    for (k = 0; k < maxk; k++) {
         BigDec piece = bd_clone(&term);
         if (sgn < 0) { BigDec np = bd_neg(piece); bd_free(&piece); piece = np; }
         { BigDec ns = bd_add(sum, piece);
-        bd_free(&piece); bd_free(&sum); sum = ns;
-        { unsigned long fa = 2ul * (unsigned)k + 2;
+        unsigned long fa = 2ul * (unsigned)k + 2;
         unsigned long fb = 2ul * (unsigned)k + 3;
-        BigDec t1 = bd_mul(term, x2);
-        BigDec d1 = bd_from_u64(fa);
-        BigDec t2 = bd_div(t1, d1);
-        BigDec d2 = bd_from_u64(fb);
-        BigDec t3 = bd_div(t2, d2);
+        BigDec t1, d1, t2, d2, t3;
+        bd_free(&piece); bd_free(&sum); sum = ns;
+        t1 = bd_mul(term, x2);
+        d1 = bd_from_u64(fa);
+        t2 = bd_div(t1, d1);
+        d2 = bd_from_u64(fb);
+        t3 = bd_div(t2, d2);
         bd_free(&term); bd_free(&t1); bd_free(&d1); bd_free(&t2); bd_free(&d2);
         term = t3;
         sgn = -sgn;
         if (bd_is_zero(&term)) break;
-    } } }}
+        }
+    }
     bd_free(&term); bd_free(&x2); bd_free(&xr);
-    if (sn && sum.m.sign) sum.m.sign = -sum.m.sign;
     return sum;
-} }
-static BigDec bd_cos(BigDec x) {
-    int sn = 0, cn = 0;
-    BigDec xr = bd_reduce_trig(x, &sn, &cn);
-    (void)sn;
-    { BigDec sum = bd_from_long(1);
+}
+static BigDec bd_cos_raw(BigDec xr) {
+    BigDec sum = bd_from_long(1);
     BigDec x2 = bd_mul(xr, xr);
     BigDec term = bd_from_long(1);
     int sgn = -1;
     int maxk = gprec + 80;
+    int k;
     if (maxk < 40) maxk = 40;
-    { int k; for (k = 0; k < maxk; k++) {
+    for (k = 0; k < maxk; k++) {
         unsigned long fa = 2ul * (unsigned)k + 1;
         unsigned long fb = 2ul * (unsigned)k + 2;
         BigDec t1 = bd_mul(term, x2);
@@ -953,14 +976,36 @@ static BigDec bd_cos(BigDec x) {
         { BigDec ns = bd_add(sum, piece);
         bd_free(&piece); bd_free(&sum); sum = ns;
         sgn = -sgn;
-    } } }}
+        } }
+    }
     bd_free(&term); bd_free(&x2); bd_free(&xr);
+    return sum;
+}
+static BigDec bd_sin(BigDec x) {
+    int sn = 0, cn = 0, sw = 0;
+    BigDec xr = bd_reduce_trig(x, &sn, &cn, &sw);
+    BigDec sum = sw ? bd_cos_raw(xr) : bd_sin_raw(xr);
+    (void)cn;
+    if (sn && sum.m.sign) sum.m.sign = -sum.m.sign;
+    return sum;
+}
+static BigDec bd_cos(BigDec x) {
+    int sn = 0, cn = 0, sw = 0;
+    BigDec xr = bd_reduce_trig(x, &sn, &cn, &sw);
+    BigDec sum = sw ? bd_sin_raw(xr) : bd_cos_raw(xr);
+    (void)sn;
     if (cn && sum.m.sign) sum.m.sign = -sum.m.sign;
     return sum;
-} }
+}
 static BigDec bd_tan(BigDec x) {
     BigDec s = bd_sin(x), c = bd_cos(x);
-    BigDec r = bd_div(s, c);
+    BigDec r;
+    if (bd_is_zero(&c)) {
+        errf("error: tan undefined");
+        bd_free(&s); bd_free(&c);
+        return bd_from_long(0);
+    }
+    r = bd_div(s, c);
     bd_free(&s); bd_free(&c);
     return r;
 }
@@ -993,9 +1038,112 @@ static BigDec bd_sqrt(BigDec x) {
     bd_free(&two);
     return g;
 } }
+static BigDec bd_abs(BigDec x);
+static BigInt bi_iroot(const BigInt *a, int n, int *exact);
+static int bd_as_ratio(const BigDec *src, long *num, long *den) {
+    int ei, i, sgn;
+    BigDec x;
+    long n2, n1, d2, d1;
+    if (bd_as_small_int(src, &ei)) { *num = ei; *den = 1; return 1; }
+    sgn = src->m.sign < 0 ? -1 : 1;
+    x = bd_abs(*src);
+    n2 = 0; n1 = 1; d2 = 1; d1 = 0;
+    for (i = 0; i < 48; i++) {
+        int ai;
+        long n, d;
+        BigDec ip, fr, one, nx;
+        if (bd_is_zero(&x)) break;
+        if (!bd_floor_int(&x, &ai) || ai < 0 || ai > 1000000) break;
+        if (n1 > 0 && (long)ai > (1000000L - n2) / n1) break;
+        if (d1 > 0 && (long)ai > (1000000L - d2) / d1) break;
+        n = (long)ai * n1 + n2;
+        d = (long)ai * d1 + d2;
+        if (d <= 0 || d > 100000L) break;
+        n2 = n1; n1 = n; d2 = d1; d1 = d;
+        { BigDec ad = bd_from_long(d);
+        BigDec xv = bd_abs(*src);
+        BigDec pr = bd_mul(xv, ad);
+        BigDec nn = bd_from_long(n < 0 ? -n : n);
+        BigDec df = bd_sub(pr, nn);
+        int good = bd_abs_tiny(&df);
+        bd_free(&ad); bd_free(&xv); bd_free(&pr); bd_free(&nn); bd_free(&df);
+        if (good && d > 0) {
+            *num = sgn < 0 ? -n : n;
+            *den = d;
+            bd_free(&x);
+            return 1;
+        } }
+        ip = bd_from_long(ai);
+        fr = bd_sub(x, ip);
+        bd_free(&ip);
+        if (bd_is_zero(&fr) || bd_abs_tiny(&fr)) { bd_free(&fr); break; }
+        one = bd_from_long(1);
+        nx = bd_div(one, fr);
+        bd_free(&one); bd_free(&fr); bd_free(&x);
+        x = nx;
+    }
+    bd_free(&x);
+    return 0;
+}
 static BigDec bd_pow(BigDec base, BigDec exp) {
     int ei;
+    long pn, pd;
     if (bd_as_small_int(&exp, &ei)) return bd_pow_int(base, ei);
+    if (bd_as_ratio(&exp, &pn, &pd) && pd > 0) {
+        int negbase = base.m.sign < 0;
+        int odd = (pn < 0 ? -pn : pn) % 2;
+        BigDec ax, r;
+        int got = 0;
+        if (negbase && (pd % 2) == 0) {
+            errf("error: negative base with non-integer exponent");
+            return bd_from_long(0);
+        }
+        ax = bd_abs(base);
+        if (pd > 1 && pd <= 10000 && pn <= 10000 && pn >= -10000) {
+            BigInt mag;
+            if (bd_as_bigint(&ax, &mag)) {
+                int ap = pn < 0 ? (int)-pn : (int)pn;
+                if (!mag.sign) {
+                    bi_free(&mag);
+                    if (pn > 0) r = bd_from_long(0);
+                    else if (pn < 0) {
+                        errf("error: division by zero");
+                        r = bd_from_long(0);
+                    } else r = bd_from_long(1);
+                    got = 1;
+                } else {
+                    int exact = 0;
+                    BigInt pw = bi_pow_int(&mag, ap);
+                    BigInt rt = bi_iroot(&pw, (int)pd, &exact);
+                    bi_free(&mag); bi_free(&pw);
+                    if (exact) {
+                        if (pn < 0) {
+                            BigDec one = bd_from_long(1);
+                            BigDec den;
+                            den.m = rt; den.scale = 0;
+                            r = bd_div(one, den);
+                            bd_free(&one); bd_free(&den);
+                        } else {
+                            r.m = rt; r.scale = 0;
+                        }
+                        got = 1;
+                    } else bi_free(&rt);
+                }
+            }
+        }
+        if (!got) {
+            if (bd_is_zero(&ax)) r = bd_from_long(0);
+            else {
+                BigDec l = bd_ln(ax);
+                BigDec p = bd_mul(l, exp);
+                r = bd_exp(p);
+                bd_free(&l); bd_free(&p);
+            }
+        }
+        bd_free(&ax);
+        if (negbase && odd && r.m.sign) r.m.sign = -1;
+        return r;
+    }
     if (base.m.sign < 0) {
         errf("error: negative base with non-integer exponent");
         return bd_from_long(0);
@@ -1588,12 +1736,10 @@ static void dexpect_close(void) {
     else errf("error: missing ')'");
 }
 static BigDec dparse_expr(void);
+static BigDec dparse_unary(void);
 
 static BigDec dparse_factor(void) {
     dskip();
-    { int neg = 0;
-    if (*dp == '-') { neg = 1; dp++; dskip(); }
-    else if (*dp == '+') { dp++; dskip(); }
     { BigDec v;
     if (*dp == '(') {
         dp++; v = dparse_expr(); dexpect_close();
@@ -1710,42 +1856,60 @@ static BigDec dparse_factor(void) {
                     v = bd_scale_exp(v, over ? (esign < 0 ? -1000001 : 1000001) : esign * ev);
                 } else dp = save;
             } }
-            if (*dp == '!') {
-                dp++;
-                { int n = 0;
-                if (bd_as_small_int(&v, &n) && n >= 0 && n <= FACT_MAX) {
-                    bd_free(&v);
-                    { BigInt f = bi_fact(n);
-                    v.m = f; v.scale = 0;
-                } } else {
-                    errf("error: factorial domain");
-                }
-            } }
         }
     }
-    if (neg) { BigDec n = bd_neg(v); bd_free(&v); v = n; }
+    while (!gerr) {
+        int n = 0;
+        dskip();
+        if (*dp != '!') break;
+        dp++;
+        if (bd_as_small_int(&v, &n) && n >= 0 && n <= FACT_MAX) {
+            BigInt f;
+            bd_free(&v);
+            f = bi_fact(n);
+            v.m = f;
+            v.scale = 0;
+        } else {
+            errf("error: factorial domain");
+            bd_free(&v);
+            v = bd_from_long(0);
+        }
+    }
     return v;
-} } }
+} }
 static BigDec dparse_power(void) {
     BigDec left = dparse_factor();
     dskip();
     if (*dp == '^') {
         dp++;
-        { BigDec right = dparse_power();
+        { BigDec right = dparse_unary();
         BigDec r = bd_pow(left, right);
         bd_round_to(&r, gprec + 16);
         bd_free(&left); bd_free(&right); left = r;
     } }
     return left;
 }
+static BigDec dparse_unary(void) {
+    int neg = 0;
+    BigDec v;
+    dskip();
+    while (*dp == '+' || *dp == '-') {
+        if (*dp == '-') neg = !neg;
+        dp++;
+        dskip();
+    }
+    v = dparse_power();
+    if (neg) { BigDec n = bd_neg(v); bd_free(&v); v = n; }
+    return v;
+}
 static BigDec dparse_term(void) {
-    BigDec left = dparse_power();
+    BigDec left = dparse_unary();
     while (1) {
         dskip();
         { char op = *dp;
         if (op != '*' && op != '/' && op != '%') break;
         dp++;
-        { BigDec right = dparse_power();
+        { BigDec right = dparse_unary();
         BigDec r = (op == '*') ? bd_mul(left, right) : (op == '/') ? bd_div(left, right) : bd_mod(left, right);
         bd_free(&left); bd_free(&right); left = r;
     } } }
@@ -1995,6 +2159,68 @@ static int val_small_int(const Val *v, long *out) {
     *out = v->n.sign < 0 ? -mag : mag;
     return 1;
 } }
+static int bi_mag_long(const BigInt *a, long *out) {
+    BigInt t = bi_clone(a);
+    int ok;
+    if (t.sign < 0) t.sign = 1;
+    ok = bi_fits_long(&t, out);
+    bi_free(&t);
+    return ok;
+}
+static BigInt bi_iroot(const BigInt *a, int n, int *exact) {
+    BigInt x, ax;
+    int digs, i, steps;
+    *exact = 0;
+    bi_init(&x);
+    if (n <= 0 || !a->sign) { if (n > 0) *exact = 1; return x; }
+    if (n == 1) { *exact = 1; return bi_clone(a); }
+    ax = bi_clone(a);
+    if (ax.sign < 0) ax.sign = 1;
+    digs = (ax.n + n - 1) / n;
+    if (digs < 1) digs = 1;
+    bi_grow(&x, digs + 1);
+    for (i = 0; i <= digs; i++) x.d[i] = 0;
+    x.d[digs] = 1;
+    x.n = digs + 1;
+    x.sign = 1;
+    for (steps = 0; steps < ax.n + 8; steps++) {
+        BigInt pw = bi_pow_int(&x, n - 1);
+        BigInt q, scaled, sum, nb, nxt;
+        int cmp;
+        if (!pw.sign) { bi_free(&pw); break; }
+        q = bi_div(&ax, &pw);
+        scaled = bi_mul_small(&x, n - 1);
+        sum = bi_add(&scaled, &q);
+        bi_init(&nb); bi_set(&nb, n);
+        nxt = bi_div(&sum, &nb);
+        bi_free(&pw); bi_free(&q); bi_free(&scaled); bi_free(&sum); bi_free(&nb);
+        if (!nxt.sign) bi_set(&nxt, 1);
+        cmp = bi_ucmp(&nxt, &x);
+        if (cmp >= 0) { bi_free(&nxt); break; }
+        bi_free(&x); x = nxt;
+    }
+    for (steps = 0; steps < ax.n + 8; steps++) {
+        BigInt one, xp, pw;
+        int c;
+        bi_init(&one); bi_set(&one, 1);
+        xp = bi_add(&x, &one);
+        pw = bi_pow_int(&xp, n);
+        c = bi_ucmp(&pw, &ax);
+        bi_free(&one); bi_free(&xp); bi_free(&pw);
+        if (c > 0) break;
+        { BigInt one2, nx;
+        bi_init(&one2); bi_set(&one2, 1);
+        nx = bi_add(&x, &one2);
+        bi_free(&x); bi_free(&one2); x = nx;
+        }
+    }
+    { BigInt pw = bi_pow_int(&x, n);
+    *exact = bi_ucmp(&pw, &ax) == 0;
+    bi_free(&pw);
+    }
+    bi_free(&ax);
+    return x;
+}
 static Val val_pow(const Val *b, const Val *e) {
     long ei;
     if (val_small_int(e, &ei) && ei >= -1000000 && ei <= 1000000) {
@@ -2011,6 +2237,38 @@ static Val val_pow(const Val *b, const Val *e) {
         bd_round_to(&r, gprec + 16);
         return val_from_dec(r);
     } }
+    if (!b->is_dec && !e->is_dec) {
+        long pv, qv;
+        if (bi_mag_long(&e->n, &pv) && bi_mag_long(&e->d, &qv) && qv > 1 && qv <= 10000 && pv <= 10000) {
+            int negbase = b->n.sign < 0;
+            int negexp = e->n.sign < 0;
+            if (negexp) pv = -pv;
+            if (negbase && (qv % 2) == 0) {
+                errf("error: negative base with non-integer exponent");
+                return val_zero();
+            }
+            if (pv >= -10000) {
+                int ap = pv < 0 ? (int)-pv : (int)pv;
+                int exactn = 0, exactd = 0;
+                BigInt an = bi_clone(&b->n);
+                BigInt ad = bi_clone(&b->d);
+                BigInt np, dpw, rn, rd;
+                if (an.sign < 0) an.sign = 1;
+                if (ad.sign < 0) ad.sign = 1;
+                np = bi_pow_int(&an, ap);
+                dpw = bi_pow_int(&ad, ap);
+                rn = bi_iroot(&np, (int)qv, &exactn);
+                rd = bi_iroot(&dpw, (int)qv, &exactd);
+                bi_free(&an); bi_free(&ad); bi_free(&np); bi_free(&dpw);
+                if (exactn && exactd) {
+                    if (pv < 0) { BigInt t = rn; rn = rd; rd = t; }
+                    if (negbase && (pv & 1) && rn.sign) rn.sign = -rn.sign;
+                    return val_from_rat_owned(rn, rd);
+                }
+                bi_free(&rn); bi_free(&rd);
+            }
+        }
+    }
     { BigDec db = val_as_dec(b), de = val_as_dec(e);
     BigDec r = bd_pow(db, de);
     bd_free(&db); bd_free(&de);
@@ -2239,11 +2497,9 @@ static Val xparse_atom(void) {
     free(buf);
     return v;
 } } } }
+static Val xparse_unary(void);
 static Val xparse_factor(void) {
     xskip();
-    { int neg = 0;
-    if (*xp == '-') { neg = 1; xp++; xskip(); }
-    else if (*xp == '+') { xp++; xskip(); }
     { Val v = xparse_atom();
     while (1) {
         xskip();
@@ -2252,28 +2508,40 @@ static Val xparse_factor(void) {
         { Val f = val_fact(&v);
         val_free(&v); v = f;
     } }
-    if (neg) { Val n = val_neg(&v); val_free(&v); v = n; }
     return v;
-} } }
+} }
 static Val xparse_power(void) {
     Val left = xparse_factor();
     xskip();
     if (*xp == '^') {
         xp++;
-        { Val right = xparse_power();
+        { Val right = xparse_unary();
         Val r = val_pow(&left, &right);
         val_free(&left); val_free(&right); left = r;
     } }
     return left;
 }
+static Val xparse_unary(void) {
+    int neg = 0;
+    Val v;
+    xskip();
+    while (*xp == '+' || *xp == '-') {
+        if (*xp == '-') neg = !neg;
+        xp++;
+        xskip();
+    }
+    v = xparse_power();
+    if (neg) { Val n = val_neg(&v); val_free(&v); v = n; }
+    return v;
+}
 static Val xparse_term(void) {
-    Val left = xparse_power();
+    Val left = xparse_unary();
     while (1) {
         xskip();
         { char op = *xp;
         if (op != '*' && op != '/' && op != '%') break;
         xp++;
-        { Val right = xparse_power();
+        { Val right = xparse_unary();
         Val r = (op == '*') ? val_mul(&left, &right) : (op == '/') ? val_divv(&left, &right) : val_mod(&left, &right);
         val_free(&left); val_free(&right); left = r;
     } } }
