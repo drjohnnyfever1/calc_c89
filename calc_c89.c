@@ -547,7 +547,12 @@ static BigDec bd_mul(BigDec a, BigDec b) {
     bd_trim(&r); bd_strip(&r);
     return r;
 }
-static BigDec bd_div_prec(BigDec a, BigDec b, int prec) {
+static BigDec bd_mul_full(BigDec a, BigDec b) {
+    BigDec r; r.m = bi_mul(&a.m, &b.m); r.scale = a.scale + b.scale;
+    bd_strip(&r);
+    return r;
+}
+static BigDec bd_div_digits(BigDec a, BigDec b, int prec, int trim) {
     BigDec r; bi_init(&r.m); r.scale = 0;
     if (!b.m.sign) { errf("error: division by zero"); return r; }
     if (!a.m.sign) return r;
@@ -562,9 +567,12 @@ static BigDec bd_div_prec(BigDec a, BigDec b, int prec) {
     r.scale = a.scale + shift - b.scale;
     if (r.scale < 0) { bd_shift(&r.m, -r.scale); r.scale = 0; }
     bi_free(&am);
-    bd_trim(&r); bd_strip(&r);
+    if (trim) bd_trim(&r);
+    bd_strip(&r);
     return r;
 } } }
+static BigDec bd_div_prec(BigDec a, BigDec b, int prec) { return bd_div_digits(a, b, prec, 1); }
+static BigDec bd_div_full(BigDec a, BigDec b, int prec) { return bd_div_digits(a, b, prec, 0); }
 static BigDec bd_div(BigDec a, BigDec b) { return bd_div_prec(a, b, gprec + 16); }
 
 static int bd_is_zero(const BigDec *a) { return !a->m.sign; }
@@ -860,23 +868,23 @@ static BigDec bd_reduce_trig(BigDec x, int *sin_neg, int *cos_neg, int *swap) {
     if (ax.m.sign < 0) ax.m.sign = 1;
     { BigDec pi = bd_from_str(PI);
     BigDec two = bd_from_long(2);
-    BigDec twopi = bd_mul(two, pi);
+    BigDec twopi = bd_mul_full(two, pi);
     BigDec half = bd_div(pi, two);
     int id = ax.m.n - ax.scale;
     if (id < 0) id = 0;
-    if (id > 4000) {
+    if (id + gprec + 24 > pi.scale || id > 4000) {
         errf("error: trig argument too large");
         bd_free(&ax); bd_free(&pi); bd_free(&two); bd_free(&twopi); bd_free(&half);
         return bd_from_long(0);
     }
     if (bd_cmp_abs(&ax, &twopi) >= 0) {
-        int prec = gprec + 32;
-        if (prec < id + 8) prec = id + 8;
-        { BigDec q = bd_div_prec(ax, twopi, prec);
+        int prec = id + gprec + 32;
+        if (prec < gprec + 32) prec = gprec + 32;
+        { BigDec q = bd_div_full(ax, twopi, prec);
         BigDec n = bd_trunc_abs(&q);
         bd_free(&q);
         if (n.m.sign) {
-            BigDec prod = bd_mul(n, twopi);
+            BigDec prod = bd_mul_full(n, twopi);
             BigDec rem = bd_sub(ax, prod);
             bd_free(&prod); bd_free(&ax); ax = rem;
         }
@@ -1552,8 +1560,8 @@ static BigDec bd_mod(BigDec a, BigDec b) {
 } } } }
 static BigDec bd_deg2rad(BigDec x) {
     BigDec pi = bd_from_str(PI), n = bd_from_long(180);
-    BigDec k = bd_div(pi, n);
-    BigDec r = bd_mul(x, k);
+    BigDec k = bd_div_full(pi, n, pi.scale + 8);
+    BigDec r = bd_mul_full(x, k);
     bd_free(&pi); bd_free(&n); bd_free(&k);
     return r;
 }

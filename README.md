@@ -78,3 +78,4 @@ A missing operand, a second decimal point, or a missing `)` is an error.
 - `tan` of an odd multiple of a right angle is `error: tan undefined`. That includes `tan(pi/2)`, `tan(3*pi/2)`, and in degree mode `tan(90)` and `tan(270)`. `sin(pi/2)` and `sin(90)` stay `1`.
 - A negative base with an odd-denominator rational power is real. `(-8)^(1/3)` is `-2`, `(-8)^(2/3)` is `4`, `(-32)^(1/5)` is `-2`, `(-8)^(-1/3)` is `-1/2`. An even denominator still errors: `(-4)^(1/2)`.
 - `hypot(a, b, ...)` is the square root of the sum of the squares. It takes any number of arguments. `hypot(3, 4)` is `5`. `hypot(2, 3, 6, 6, 6)` is `11`. `hypot(-5)` is `5`.
+- A large angle is reduced with the full stored value of `pi`. At 20 digits, `sin(10^400)` is right. A larger angle is `error: trig argument too large` instead of a wrong result.

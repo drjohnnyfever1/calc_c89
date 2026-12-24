@@ -108,3 +108,6 @@ CHANGELOG
 - hypot(a, b, ...) is the square root of the sum of the squares. It
   takes any number of arguments. hypot(3, 4) is 5.
   hypot(2, 3, 6, 6, 6) is 11. hypot(-5) is 5.
+- A large angle is reduced with the full stored value of pi. At 20
+  digits, sin(10^400) is right. A larger angle is
+  "error: trig argument too large" instead of a wrong result.
