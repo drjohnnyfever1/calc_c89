@@ -1,0 +1,70 @@
+# calc_c89
+
+C89 translation of the C11 calculator in `calc_c11`. Same expressions, same results. The C11 sources are left untouched for later work.
+
+Integers and rational arithmetic are exact. Decimal results keep every integer digit and a chosen number of fractional digits. Exact mode is the default. A non-integer fraction is printed as `n/d = decimal` (`10/3 = 3.333...`, using `--prec` digits). `ans` still stores the exact fraction.
+
+The limb arithmetic uses base 10000 so products fit in `unsigned long` on both 32-bit Windows and 64-bit Unix. There is no `long long`, no `stdint.h`, and no C99 `for (int ...)`.
+
+## Build
+
+No extra libraries.
+
+Unix:
+
+```
+gcc -std=c89 -pedantic -O2 -o calc_c89 calc_c89.c
+```
+
+Windows, MinGW:
+
+```
+gcc -std=c89 -pedantic -O2 -o calc_c89.exe calc_c89.c
+```
+
+Windows, Visual C++ (a `.c` file is compiled as C):
+
+```
+cl /O2 /Fe:calc_c89.exe calc_c89.c
+```
+
+## Usage
+
+No arguments starts the prompt. Otherwise the arguments are one expression. Success exits 0. An error exits 1.
+
+```
+./calc_c89
+./calc_c89 "1/2 + 1/3"
+./calc_c89 --approx --prec 20 "sin(pi/2)"
+```
+
+| Switch | Environment | Interactive | Effect |
+|---|---|---|---|
+| `--exact` | (default) | `exact` | exact rationals |
+| `--approx` | `CALC_APPROX=1` | `approx` | decimal arithmetic |
+| `--decimal` | `CALC_DECIMAL=1` | `decimal` | print exact results as decimals |
+| `--fraction` | (default) | `fraction` | print `n/d = decimal` again |
+| `--deg` | `CALC_DEG=1` | `deg` | trig in degrees |
+| `--rad` | (default) | `rad` | radians |
+| `--prec N` | | | fractional digits (default 100, minimum 5) |
+
+An environment value that is empty or starts with `0` is off. Flags override the environment.
+
+Interactive commands: `exact`, `approx`, `decimal`, `fraction`, `deg`, `rad`, `history` (`hist`), `help`, `quit` (`exit`). `ans` is the previous result. `name = expr` stores a name for the session (128 names, last 100 results).
+
+`decimal` only changes printing. The value stays an exact fraction, so after `--decimal` `10/3`, `ans*3` is still `10`. `fraction` turns that printing off. `--approx` is different: it switches the arithmetic itself to decimals.
+
+Operators: `+ - * / % ^ !`. `^` is power. `**` is not. Remainder uses floor division, so `-5 % 3` is `1` in both modes.
+
+Functions: `sqrt cbrt abs floor ceil round exp ln log log10 log2 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh fact nCr nPr`.
+
+Constants: `pi e phi tau ln2 ln10 sqrt2`. `pi`, `e`, `ln2`, and `ln10` are 500 digits.
+
+A missing operand, a second decimal point, or a missing `)` is an error.
+
+## Limits
+
+- Factorials, integer exponents, and the second argument of `nCr` / `nPr` stop at 1,000,000.
+- Trig arguments stop at 4000 integer digits.
+- `exp` refuses a result of more than about 5000 digits.
+- Scientific-notation exponents stop at 1,000,000.
