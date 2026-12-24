@@ -1323,10 +1323,12 @@ static BigDec bd_asin(BigDec x) {
     return r;
 } } }
 static BigDec bd_acos(BigDec x) {
-    BigDec a = bd_asin(x);
-    BigDec pi = bd_from_str(PI), two = bd_from_long(2);
-    BigDec h = bd_div(pi, two);
-    BigDec r = bd_sub(h, a);
+    BigDec a, pi, two, h, r;
+    if (bd_cmp_abs_int(&x, 1) > 0) { errf("error: acos domain"); return bd_from_long(0); }
+    a = bd_asin(x);
+    pi = bd_from_str(PI); two = bd_from_long(2);
+    h = bd_div(pi, two);
+    r = bd_sub(h, a);
     bd_free(&a); bd_free(&pi); bd_free(&two); bd_free(&h);
     return r;
 }
